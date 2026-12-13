@@ -209,6 +209,99 @@ function bandsWidget(store, ctx) {
   return { root, update };
 }
 
+// Board size: width × height in mm, a proportions lock, a slider and presets.
+const SIZE_PRESETS = [
+  ['keychain', 40], ['badge', 60], ['coaster', 95], ['card', 85.6, 54], ['art', 150], ['poster', 250],
+];
+function sizeWidget(store, ctx) {
+  const MIN = 10, MAX = 400;
+  const b = () => store.settings.board;
+  const round = (v) => Math.round(v * 10) / 10;
+  const clampMm = (v) => Math.max(MIN, Math.min(MAX, v));
+  // width / height of the whole board
+  const ratio = () => {
+    const sc = ctx.scene;
+    if (b().heightMode !== 'auto') return b().width / b().height;
+    return sc && b().shape !== 'circle' ? sc.W / sc.H : 1.5;
+  };
+  const curH = () => (b().heightMode === 'auto' ? round(b().width / ratio()) : b().height);
+  const num = (label) => el('input', { class: 'val size-in', type: 'text', inputmode: 'decimal', 'aria-label': label });
+  const wIn = num('Board width in mm'), hIn = num('Board height in mm');
+  const wLbl = el('span', { class: 'size-k', text: 'w' });
+  const hPart = el('span', { class: 'size-h' }, el('span', { class: 'size-x', text: '×' }), el('span', { class: 'size-k', text: 'h' }), hIn);
+  const lockId = `lock-${Math.random().toString(36).slice(2, 7)}`;
+  const lock = el('input', { type: 'checkbox', id: lockId, role: 'switch' });
+  const lockRow = el('label', { class: 'switch', for: lockId }, el('span', { class: 'lbl', text: 'Keep the image proportions' }), lock);
+  const slider = el('input', { type: 'range', min: 15, max: 300, step: 0.5, 'aria-label': 'Board size' });
+  const presets = el('div', { class: 'size-presets', role: 'group', 'aria-label': 'Size presets' });
+  const pBtns = SIZE_PRESETS.map(([name, w, h]) => {
+    const btn = el('button', { type: 'button', class: 'size-preset' }, el('span', { text: name }), el('small', { text: h ? `${w}×${h}` : `${w}` }));
+    btn.addEventListener('click', () => {
+      if (h && b().shape !== 'circle') { b().heightMode = 'manual'; b().height = h; }
+      else if (b().heightMode !== 'auto') b().height = round(w / ratio());
+      store.set('board.width', w);
+    });
+    presets.append(btn);
+    return { btn, w, h };
+  });
+  const setW = (w) => {
+    w = round(clampMm(w));
+    if (b().heightMode !== 'auto') b().height = round(clampMm(w / ratio()));
+    store.set('board.width', w);
+  };
+  const setH = (h) => {
+    h = round(clampMm(h));
+    if (b().heightMode === 'auto') store.set('board.width', round(clampMm(h * ratio())));
+    else store.set('board.height', h);
+  };
+  const commit = (inp, fn) => {
+    const v = parseFloat(inp.value.replace(',', '.'));
+    if (Number.isFinite(v) && v > 0) fn(v); else update();
+  };
+  for (const [inp, fn] of [[wIn, setW], [hIn, setH]]) {
+    inp.addEventListener('change', () => commit(inp, fn));
+    inp.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') inp.blur();
+      if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        const v = parseFloat(inp.value) || 0, d = (e.shiftKey ? 10 : 1) * (e.key === 'ArrowUp' ? 1 : -1);
+        fn(v + d);
+      }
+    });
+  }
+  slider.addEventListener('input', () => {
+    const w = +slider.value;
+    wIn.value = w.toFixed(1);
+    slider.style.setProperty('--p', `${((w - 15) / 285) * 100}%`);
+    setW(w);
+  });
+  lock.addEventListener('change', () => {
+    if (lock.checked) store.set('board.heightMode', 'auto');
+    else { b().height = curH(); store.set('board.heightMode', 'manual'); }
+  });
+  const head = el('div', { class: 'ctl-head' }, el('span', { class: 'lbl', text: 'Size' }),
+    el('span', { class: 'size-fields' }, wLbl, wIn, hPart, el('span', { class: 'unit', text: 'mm' })));
+  const root = el('div', { class: 'ctl size-ctl' }, head, slider, presets, lockRow);
+  function update() {
+    const round_ = b().shape === 'circle';
+    const w = b().width, h = curH();
+    wLbl.textContent = round_ ? 'diameter' : 'w';
+    hPart.hidden = round_;
+    lockRow.hidden = round_;
+    if (document.activeElement !== wIn) wIn.value = Number(w).toFixed(1);
+    if (document.activeElement !== hIn) hIn.value = Number(h).toFixed(1);
+    lock.checked = b().heightMode === 'auto';
+    slider.value = w;
+    slider.style.setProperty('--p', `${Math.max(0, Math.min(100, ((w - 15) / 285) * 100))}%`);
+    for (const p of pBtns) {
+      const on = Math.abs(w - p.w) < 0.05 && (p.h ? b().heightMode !== 'auto' && Math.abs(b().height - p.h) < 0.05 : true);
+      p.btn.classList.toggle('on', on);
+      p.btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+  }
+  return { root, update };
+}
+
 function seedWidget(store) {
   const out = el('span', { class: 'val' });
   const btn = el('button', { class: 'btn btn-small', type: 'button', text: 'reroll layout' });
@@ -356,9 +449,7 @@ export function makeSections(ctx) {
         { type: 'range', path: 'board.sides', label: 'Sides', min: 3, max: 12, step: 1, show: (s) => s.board.shape === 'polygon' },
         { type: 'range', path: 'board.starPoints', label: 'Points', min: 3, max: 12, step: 1, show: (s) => s.board.shape === 'star' },
         { type: 'range', path: 'board.starInner', label: 'Inner depth', min: 20, max: 90, step: 1, unit: '%', map: { to: (v) => v / 100, from: (v) => Math.round(v * 100) }, show: (s) => s.board.shape === 'star' },
-        { type: 'range', path: 'board.width', label: 'Width', min: 20, max: 300, step: 0.5, unit: 'mm', hardMin: 10, hardMax: 400 },
-        { type: 'toggle', path: 'board.heightMode', label: 'Height follows image proportions', show: (s) => s.board.shape !== 'circle', values: ['auto', 'manual'] },
-        { type: 'range', path: 'board.height', label: 'Height', min: 20, max: 300, step: 0.5, unit: 'mm', hardMin: 10, hardMax: 400, show: (s) => s.board.shape !== 'circle' && s.board.heightMode !== 'auto' },
+        { type: 'custom', build: (st) => sizeWidget(st, ctx) },
         { type: 'range', path: 'board.cornerRadius', label: 'Corner radius', min: 0.5, max: 25, step: 0.1, unit: 'mm', show: (s) => ['rounded', 'polygon', 'star', 'heart', 'shield', 'tag'].includes(s.board.shape) },
         { type: 'select', path: 'board.silSource', label: 'Find the subject using', options: [['auto', 'Transparency if present, else tone'], ['alpha', 'Transparency'], ['tone', 'Tone']], show: (s) => s.board.shape === 'silhouette' },
         { type: 'range', path: 'board.silThreshold', label: 'Subject tone cut-off', min: 0.05, max: 0.95, step: 0.01, show: (s) => s.board.shape === 'silhouette' && s.board.silSource !== 'alpha' },
