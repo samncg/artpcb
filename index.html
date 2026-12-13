@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="Turn any image into PCB artwork you can order: tonal layers, halftone, line art or circuit traces, exported as Gerber and drill files." />
+    <title>ArtPCB · ncgg.dev</title>
+    <meta name="theme-color" content="#000000" />
+    <meta name="color-scheme" content="dark light" />
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Azeret+Mono:wght@300..700&family=Martian+Mono:wdth,wght@75..112.5,100..800&display=swap" />
+    <script>
+      try { if (localStorage.getItem('ncgg:theme') === 'light') document.documentElement.setAttribute('data-theme', 'light'); } catch (e) {}
+    </script>
+  </head>
+  <body>
+    <div class="app" id="app">
+      <header class="top">
+        <a class="btn top-back" href="https://ncgg.dev/#work" aria-label="back to portfolio">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5M6 8h7"/></svg><span>back to portfolio</span>
+        </a>
+        <a class="top-home" href="https://ncgg.dev/">ncgg.dev</a>
+        <span class="top-crumb" aria-hidden="true">/</span>
+        <h1 class="top-name">artpcb</h1>
+        <span class="top-desc">image to printed circuit board</span>
+        <div class="top-actions">
+          <button class="btn btn-ghost" type="button" id="themeBtn" aria-label="Switch to light mode"><span id="themeLabel">light</span></button>
+          <div class="top-export">
+            <button class="btn btn-primary" id="exportBtn" type="button" aria-expanded="false" aria-controls="exportPop">export</button>
+            <div class="pop export-pop" id="exportPop" hidden>
+              <button class="menu-item" data-export="gerber"><strong>Gerber and drill files</strong><span>A .zip you can upload to a board fab</span></button>
+              <button class="menu-item" data-export="png"><strong>Render image</strong><span>PNG of the current 3D view at 2×</span></button>
+              <button class="menu-item" data-export="svg"><strong>Layer artwork</strong><span>SVGs of each layer, plus a colour preview</span></button>
+              <hr />
+              <button class="menu-item" data-export="settings"><strong>Save settings</strong><span>A .json you can load later</span></button>
+              <button class="menu-item" data-export="load"><strong>Load settings</strong><span>Restore a saved .json</span></button>
+            </div>
+          </div>
+        </div>
+      </header>
+      <main class="stage" id="stage" aria-label="Board preview">
+        <div class="view view-3d" id="view3d"></div>
+        <div class="view view-2d off" id="view2d"></div>
+
+        <div class="stage-top">
+          <div class="seg seg-dark" role="radiogroup" aria-label="Preview">
+            <label><input type="radio" name="viewmode" value="3d" checked /><span>3d render</span></label>
+            <label><input type="radio" name="viewmode" value="2d" /><span>layers</span></label>
+          </div>
+          <div class="busy" id="busy" hidden><span class="busy-dot" aria-hidden="true"></span><span id="busyText">generating</span></div>
+          <button class="btn btn-ghost" id="sceneBtn" aria-expanded="false" aria-controls="scenePop">lighting</button>
+        </div>
+
+        <div class="pop scene-pop" id="scenePop" hidden></div>
+
+        <aside class="stackup" id="stackup" hidden aria-label="Layer visibility"></aside>
+
+        <div class="stage-bottom">
+          <div class="readout" id="readout" aria-live="polite"></div>
+          <div class="tools" id="tools3d">
+            <div class="seg seg-dark" role="group" aria-label="Camera">
+              <button data-cam="angle">angle</button>
+              <button data-cam="top">top</button>
+              <button data-cam="low">low</button>
+              <button data-cam="detail">close-up</button>
+            </div>
+            <button class="btn btn-ghost" id="flipBtn">show back</button>
+          </div>
+          <div class="tools" id="tools2d" hidden>
+            <div class="seg seg-dark" role="radiogroup" aria-label="Board side">
+              <label><input type="radio" name="side" value="top" checked /><span>front</span></label>
+              <label><input type="radio" name="side" value="bottom" /><span>back</span></label>
+            </div>
+            <button class="btn btn-ghost" id="fitBtn">fit</button>
+          </div>
+        </div>
+
+        <div class="drop" id="drop" hidden><div class="drop-card">Drop the image to use it as artwork</div></div>
+        <div class="toast" id="toast" role="status" hidden></div>
+      </main>
+
+      <section class="panel" aria-label="Settings">
+        <div class="panel-body" id="panel"></div>
+      </section>
+    </div>
+    <input type="file" id="fileInput" accept="image/*" hidden />
+    <input type="file" id="settingsInput" accept="application/json,.json" hidden />
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
