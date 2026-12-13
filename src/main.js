@@ -154,7 +154,7 @@ function onChange(path) {
   request('generate');
 }
 
-const panel = buildPanel($('panel'), makeSections(ctx), store, ctx);
+const panel = buildPanel($('panel'), makeSections(ctx), store, ctx, $('secNav'));
 
 /* ---------------------------------------------------------------- scene popover */
 

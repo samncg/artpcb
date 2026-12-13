@@ -11,7 +11,7 @@ Live at [ncgg.dev/artpcb](https://ncgg.dev/artpcb/). Everything runs in your bro
 - **Lines:** parallel, wave, spiral or ring lines whose width follows the image.
 - **Circuit:** parallel traces that follow the shapes in the picture with 45° bends. Every trace end joins another trace or finishes on a via or pad.
 
-Plus image controls (zoom and position, rotate, mirror, tone channel, local contrast, brightness and contrast), board outlines (rectangle, rounded, circle, oval, or cut out around the subject) and mounting holes, soldermask colours, ENIG, HASL or bare copper, full-colour silkscreen from the image, and a text label or frame.
+Plus image controls (zoom and position, rotate, mirror, tone channel, local contrast, brightness and contrast), board outlines (rectangle, rounded, pill, circle, oval, polygon, star, heart, shield, tag, or cut out around the subject), mounting holes, a keyring hole on a tab or inside the board, plated with a metal ring, soldermask colours, ENIG, HASL or bare copper, full-colour silkscreen from the image, exposed-metal outlines along the art, board edge and holes, and a text label or frame.
 
 ## Preview
 

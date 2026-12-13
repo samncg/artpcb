@@ -96,6 +96,21 @@ function bandMasks(ctx, th, fins) {
   cu = clean(cu); op = clean(op); sk = clean(sk);
   // silkscreen never sits on mask openings
   for (let i = 0; i < n; i++) if (op[i]) sk[i] = 0;
+  // where the finish changes from one band to the next, for metal outlines
+  if (ctx.addOutline && ctx.s.overlay.outlines) {
+    const edge = new Uint8Array(n);
+    const key = (i) => cu[i] | (op[i] << 1) | (sk[i] << 2);
+    for (let y = 0; y < gh; y++) {
+      for (let x = 0; x < gw; x++) {
+        const i = y * gw + x;
+        if (allowed[i] < 0) continue;
+        const k = key(i);
+        if (x + 1 < gw && allowed[i + 1] >= 0 && key(i + 1) !== k) { edge[i] = 1; edge[i + 1] = 1; }
+        if (y + 1 < gh && allowed[i + gw] >= 0 && key(i + gw) !== k) { edge[i] = 1; edge[i + gw] = 1; }
+      }
+    }
+    ctx.addOutline(edge);
+  }
   // let copper run a little under the mask around exposed areas so a
   // registration error never shows bare laminate
   const bleedPx = Math.max(0, o.bleed || 0) * res;

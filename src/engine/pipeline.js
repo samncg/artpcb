@@ -3,7 +3,8 @@ import { grayFromRGBA, autoLevels, localContrast, adjustTone, gaussianBlur, shar
 import { close, open, dilate } from './morph.js';
 import { largestSolid, traceContours, contoursToOps, maskToOps } from './contour.js';
 import { bridgeContours } from './geom.js';
-import { buildOutline, mountingHoles, boardFields } from './board.js';
+import { buildOutline, boardInside, placeHoles, boardFields } from './board.js';
+import { dilate as dilateMask } from './morph.js';
 import { FINISHES } from './materials.js';
 import { genTonal, genHalftone, genLines, genCircuit } from './generators.js';
 
@@ -33,10 +34,14 @@ export function generate(input) {
     if (!silPoly) warnings.push('No clear subject found for the silhouette outline. Using a rectangle instead.');
   }
   const outline = buildOutline(s, W, H, silPoly);
-  const holes = mountingHoles(s, W, H, outline);
+  const base = boardInside(outline, gw, gh, res);
+  const { npth: holes, keyring } = placeHoles(s, W, H, outline, base, gw, gh, res);
+  const keepHoles = keyring && keyring.plated ? [...holes, { x: keyring.x, y: keyring.y, d: keyring.d, keep: keyring.pad / 2 }] : holes;
   const edgeClear = Math.max(0, +s.board.edgeClearance);
-  const fields = boardFields(outline, holes, gw, gh, res, edgeClear, 0.5);
+  const fields = boardFields(base, keepHoles, gw, gh, res, edgeClear, 0.5);
   const { allowed, insideDist } = fields;
+  const ov = s.overlay;
+  const outlineW = Math.max(0.1, +ov.outlineWidth || 0.3);
 
   // 3. overlay areas (frame, text); drawn after the art, each with its finish
   const overlayMasks = [];
@@ -50,6 +55,18 @@ export function generate(input) {
     }
     overlayMasks.push({ mask: m, finish: s.overlay.frame });
   }
+  // exposed-metal outlines along the board edge and around holes
+  if (ov.outlines && (ov.outlineEdge || ov.outlineHoles)) {
+    const m = new Uint8Array(gw * gh);
+    let any = false;
+    for (let i = 0; i < m.length; i++) {
+      const a = allowed[i];
+      if (a < 0) continue;
+      const e = insideDist[i] - edgeClear;
+      if ((ov.outlineEdge && e <= outlineW) || (ov.outlineHoles && a <= outlineW && e - a > 0.02)) { m[i] = 1; any = true; }
+    }
+    if (any) overlayMasks.push({ mask: m, finish: 'exposed' });
+  }
   if (input.textMask && s.overlay.text.trim()) {
     const m = input.textMask;
     for (let i = 0; i < m.length; i++) if (allowed[i] < 0) m[i] = 0;
@@ -62,6 +79,16 @@ export function generate(input) {
     s, W, H, res, gw, gh, G, allowed, warnings,
     minGap: Math.max(0.1, +s.output.minGap || 0.15),
     stats: {}, checks: {},
+    // outlines between tone bands, from the band generator; drawn under text
+    // and frame, and kept clear by traces like any other overlay
+    addOutline(edge) {
+      if (!ov.outlines || ov.outlineBands === false) return;
+      const r = (outlineW * res - 2) / 2;
+      const m = r >= 0.5 ? dilateMask(edge, gw, gh, r) : edge;
+      for (let i = 0; i < m.length; i++) if (allowed[i] < 0) m[i] = 0;
+      overlayMasks.unshift({ mask: m, finish: 'exposed' });
+      keepOut = null;
+    },
     allowedAt(x, y) {
       let i = Math.floor(x * res), j = Math.floor(y * res);
       if (i < 0 || j < 0 || i >= gw || j >= gh) return -1;
@@ -111,6 +138,19 @@ export function generate(input) {
 
   // 6. bottom side
   const bottom = { copper: [], mask: [], silk: [] };
+  // a plated keyring hole: an exposed copper ring on both sides
+  const pth = (res0.pth || []).slice();
+  if (keyring && keyring.plated) {
+    const exp = Math.max(0, +s.finish.maskExpansion || 0);
+    const P = new Float32Array([keyring.x, keyring.y]);
+    const fl = (pol, d) => ({ kind: 'flashes', pol, shape: 'circle', d, rot: 0, pts: P });
+    top.copper.push(fl('D', keyring.pad));
+    top.mask.push(fl('D', keyring.pad + 2 * exp));
+    top.silk.push(fl('C', keyring.pad + 2 * exp + 0.1));
+    bottom.copper.push(fl('D', keyring.pad));
+    bottom.mask.push(fl('D', keyring.pad + 2 * exp));
+    pth.push({ x: keyring.x, y: keyring.y, d: keyring.d });
+  }
   if (s.finish.back === 'pour' || s.finish.back === 'exposed') bottom.copper.push(...ctx.pourOps());
   if (s.finish.back === 'exposed') bottom.mask.push(...ctx.pourOps());
   if (res0.bottomVias) {
@@ -127,8 +167,8 @@ export function generate(input) {
       if (empty) L.splice(i, 1);
     }
   }
-  const stats = { ...ctx.stats, ...countOps(top), drills: (res0.pth || []).length + holes.length };
-  const checks = buildChecks(s, ctx.checks, res0, holes, W, H, top);
+  const stats = { ...ctx.stats, ...countOps(top), drills: pth.length + holes.length };
+  const checks = buildChecks(s, ctx.checks, res0, holes, W, H, top, keyring);
   stats.ms = Date.now() - t0;
 
   return {
@@ -136,7 +176,7 @@ export function generate(input) {
     thickness: +s.board.thickness,
     outline,
     top, bottom,
-    pth: res0.pth || [],
+    pth,
     npth: holes,
     histogram: hist,
     tonalThresholds: ctx.tonalThresholds || null,
@@ -156,7 +196,7 @@ function countOps(layers) {
   return { loops, verts, flashes, tracks };
 }
 
-function buildChecks(s, c, res0, holes, W, H, top) {
+function buildChecks(s, c, res0, holes, W, H, top, keyring) {
   const L = FAB_LIMITS;
   const out = [];
   const mode = s.art.mode;
@@ -176,6 +216,14 @@ function buildChecks(s, c, res0, holes, W, H, top) {
   if (c.drill != null) {
     out.push({ id: 'drill', label: 'Smallest drill', value: c.drill, limit: L.drill, ok: c.drill >= L.drill - 1e-6, unit: 'mm' });
     out.push({ id: 'ring', label: 'Via annular ring', value: c.ring, limit: L.ring, ok: c.ring >= L.ring - 1e-6, unit: 'mm' });
+  }
+  if (s.overlay.outlines) {
+    const w = +s.overlay.outlineWidth;
+    out.push({ id: 'outline', label: 'Metal outline', value: w, limit: L.copper, ok: w >= L.copper - 1e-6, unit: 'mm' });
+  }
+  if (keyring) {
+    const wall = +s.board.keyringWall;
+    out.push({ id: 'keyring', label: 'Board around keyring', value: wall, limit: 1.5, ok: wall >= 1.5 - 1e-6, unit: 'mm' });
   }
   const ec = +s.board.edgeClearance;
   out.push({ id: 'edge', label: 'Copper to edge', value: ec, limit: L.edge, ok: ec >= L.edge - 1e-6, unit: 'mm' });

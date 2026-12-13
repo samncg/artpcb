@@ -36,9 +36,12 @@ export const DEFAULTS = {
     width: 100, heightMode: 'auto', height: 70, shape: 'rounded', cornerRadius: 3, thickness: 1.6,
     edgeClearance: 0.4, holes: 'corners', holeDiameter: 3.2, holeInset: 4,
     silSource: 'auto', silThreshold: 0.5, silInvert: false, silSmooth: 1.5, silPadding: 2,
+    sides: 6, starPoints: 5, starInner: 0.5,
+    keyring: 'none', keyringStyle: 'tab', keyringDiameter: 4, keyringWall: 2, keyringPlated: true,
   },
   finish: { mask: 'green', sheen: 'glossy', silk: 'image', surface: 'enig', copper: 1, back: 'mask', maskExpansion: 0.05 },
-  overlay: { text: '', textSize: 3, textFont: 'sans', textPos: 'br', textFinish: 'silk', frame: 'none', frameWidth: 0.6, frameInset: 1.5 },
+  overlay: { text: '', textSize: 3, textFont: 'sans', textPos: 'br', textFinish: 'silk', frame: 'none', frameWidth: 0.6, frameInset: 1.5,
+    outlines: false, outlineWidth: 0.3, outlineBands: true, outlineEdge: true, outlineHoles: true },
   output: { detail: 10, texRes: 2048, name: 'artpcb', minGap: 0.15 },
 };
 

@@ -180,3 +180,78 @@ const csf = run('circuit-fixed', (s) => { s.art.mode = 'circuit'; s.art.circuit.
 { const s = clone(DEFAULTS); s.art.mode = 'circuit'; s.art.circuit.flow = 'fixed'; s.art.circuit.angle = 45; s.art.circuit.tentVias = true; checkCircuit('circuit-fixed', csf, s); }
 run('silhouette', (s) => { s.board.shape = 'silhouette'; s.board.silThreshold = 0.45; });
 console.log(`\nWrote files to ${outDir}`);
+
+// board shapes, keyring holes and metal outlines
+function segsCross(ax, ay, bx, by, cx, cy, dx, dy) {
+  const o = (px, py, qx, qy, rx, ry) => Math.sign((qx - px) * (ry - py) - (qy - py) * (rx - px));
+  return o(ax, ay, bx, by, cx, cy) * o(ax, ay, bx, by, dx, dy) < 0 && o(cx, cy, dx, dy, ax, ay) * o(cx, cy, dx, dy, bx, by) < 0;
+}
+function edgeDist(px, py, p) {
+  let best = Infinity;
+  for (let i = 0; i < p.length; i += 2) {
+    const j = (i + 2) % p.length;
+    const ax = p[i], ay = p[i + 1], bx = p[j], by = p[j + 1];
+    const dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy || 1;
+    const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / L));
+    best = Math.min(best, Math.hypot(px - ax - t * dx, py - ay - t * dy));
+  }
+  return best;
+}
+function inPoly(px, py, p) {
+  let c = false;
+  for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) {
+    if ((p[i + 1] > py) !== (p[j + 1] > py) && px < ((p[j] - p[i]) * (py - p[i + 1])) / (p[j + 1] - p[i + 1]) + p[i]) c = !c;
+  }
+  return c;
+}
+function checkBoard(name, scene, s, { keyring = false, outlines = false } = {}) {
+  const p = scene.outline.poly, n = p.length / 2;
+  for (let i = 0; i < p.length; i++) assert(Number.isFinite(p[i]), `${name}: outline has a bad coordinate`);
+  for (let i = 0; i < p.length; i += 2) assert(p[i] > -0.01 && p[i] < scene.W + 0.01 && p[i + 1] > -0.01 && p[i + 1] < scene.H + 0.01, `${name}: outline leaves the board area`);
+  let crossings = 0;
+  for (let i = 0; i < n; i++) {
+    const i2 = (i + 1) % n;
+    for (let j = i + 2; j < n; j++) {
+      const j2 = (j + 1) % n;
+      if (j2 === i) continue;
+      if (segsCross(p[i * 2], p[i * 2 + 1], p[i2 * 2], p[i2 * 2 + 1], p[j * 2], p[j * 2 + 1], p[j2 * 2], p[j2 * 2 + 1])) crossings++;
+    }
+  }
+  assert(crossings === 0, `${name}: outline crosses itself ${crossings} times`);
+  const holes = [...scene.pth.filter((h) => h.d >= 1.5), ...scene.npth];
+  for (const h of holes) {
+    assert(inPoly(h.x, h.y, p), `${name}: hole at ${h.x.toFixed(1)},${h.y.toFixed(1)} is outside the board`);
+    const wall = edgeDist(h.x, h.y, p) - h.d / 2;
+    assert(wall >= 0.9, `${name}: only ${wall.toFixed(2)} mm of board around a ${h.d} mm hole`);
+  }
+  if (keyring) {
+    const k = [...scene.pth, ...scene.npth].find((h) => Math.abs(h.d - s.board.keyringDiameter) < 1e-6);
+    assert(k, `${name}: no keyring hole`);
+  }
+  if (outlines) {
+    const metal = scene.top.mask.filter((op) => op.pol === 'D' && op.kind === 'regions').reduce((a, op) => a + op.loops.length, 0);
+    assert(metal > 0, `${name}: no exposed metal outlines`);
+  }
+  const wall = holes.length ? Math.min(...holes.map((h) => edgeDist(h.x, h.y, p) - h.d / 2)) : null;
+  console.log(`  ${name.padEnd(17)} board ok: ${scene.outline.shape}${scene.outline.tabbed ? ' + tab' : ''}, ${n} outline points, ${holes.length} holes${wall != null ? `, thinnest wall ${wall.toFixed(2)} mm` : ''}`);
+}
+const shapeRuns = [
+  ['heart-key', (s) => { s.board.shape = 'heart'; s.board.keyring = 'top'; s.overlay.outlines = true; }, { keyring: true, outlines: true }],
+  ['star-inside', (s) => { s.board.shape = 'star'; s.board.keyring = 'top'; s.board.keyringStyle = 'inside'; s.board.keyringPlated = false; s.board.holes = 'none'; }, { keyring: true }],
+  ['hexagon', (s) => { s.board.shape = 'polygon'; s.board.sides = 6; s.overlay.outlines = true; }, { outlines: true }],
+  ['triangle', (s) => { s.board.shape = 'polygon'; s.board.sides = 3; s.board.cornerRadius = 4; }, {}],
+  ['shield-key', (s) => { s.board.shape = 'shield'; s.board.keyring = 'top-left'; }, { keyring: true }],
+  ['tag-key', (s) => { s.board.shape = 'tag'; s.board.keyring = 'top'; s.board.keyringStyle = 'inside'; s.overlay.outlines = true; s.overlay.outlineBands = false; }, { keyring: true, outlines: true }],
+  ['pill-key', (s) => { s.board.shape = 'pill'; s.board.keyring = 'left'; s.overlay.outlines = true; }, { keyring: true, outlines: true }],
+  ['circle-key', (s) => { s.board.shape = 'circle'; s.board.keyring = 'top'; }, { keyring: true }],
+  ['rounded-key', (s) => { s.board.keyring = 'top-right'; s.board.holes = 'corners'; }, { keyring: true }],
+  ['silhouette-key', (s) => { s.board.shape = 'silhouette'; s.board.silThreshold = 0.45; s.board.keyring = 'top'; s.overlay.outlines = true; }, { keyring: true, outlines: true }],
+  ['circuit-outline', (s) => { s.art.mode = 'circuit'; s.overlay.outlines = true; s.board.shape = 'polygon'; s.board.sides = 8; }, { outlines: true }],
+];
+for (const [name, mutate, opts] of shapeRuns) {
+  const s0 = clone(DEFAULTS); mutate(s0);
+  const sc = run(name, mutate);
+  checkBoard(name, sc, s0, opts);
+  if (name === 'circuit-outline') checkCircuit(name, sc, s0);
+}
+

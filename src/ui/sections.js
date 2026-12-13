@@ -282,6 +282,7 @@ export function makeSections(ctx) {
     },
     {
       title: 'Art style',
+      nav: 'art',
       hint: (s) => ({ tonal: 'Tonal', halftone: 'Halftone', lines: 'Lines', circuit: 'Circuit' })[s.art.mode],
       controls: [
         { type: 'seg', path: 'art.mode', label: '', options: [['tonal', 'Tonal'], ['halftone', 'Halftone'], ['lines', 'Lines'], ['circuit', 'Circuit']] },
@@ -346,12 +347,19 @@ export function makeSections(ctx) {
       title: 'Board',
       hint: () => (ctx.scene ? `${+ctx.scene.W.toFixed(1)} × ${+ctx.scene.H.toFixed(1)} mm` : ''),
       controls: [
-        { type: 'seg', path: 'board.shape', label: 'Outline', options: [['rect', 'Rect'], ['rounded', 'Rounded'], ['circle', 'Circle'], ['ellipse', 'Oval'], ['silhouette', 'Cut-out']] },
-        { type: 'note', text: 'Cut-out traces the board edge around the subject of the image.', show: (s) => s.board.shape === 'silhouette' },
+        { type: 'select', path: 'board.shape', label: 'Outline', options: [
+          ['rect', 'Rectangle'], ['rounded', 'Rounded rectangle'], ['pill', 'Pill'], ['circle', 'Circle'], ['ellipse', 'Oval'],
+          ['polygon', 'Polygon'], ['star', 'Star'], ['heart', 'Heart'], ['shield', 'Shield'], ['tag', 'Tag'],
+          ['silhouette', 'Cut out around the subject'],
+        ] },
+        { type: 'note', text: 'Traces the board edge around the subject of the image.', show: (s) => s.board.shape === 'silhouette' },
+        { type: 'range', path: 'board.sides', label: 'Sides', min: 3, max: 12, step: 1, show: (s) => s.board.shape === 'polygon' },
+        { type: 'range', path: 'board.starPoints', label: 'Points', min: 3, max: 12, step: 1, show: (s) => s.board.shape === 'star' },
+        { type: 'range', path: 'board.starInner', label: 'Inner depth', min: 20, max: 90, step: 1, unit: '%', map: { to: (v) => v / 100, from: (v) => Math.round(v * 100) }, show: (s) => s.board.shape === 'star' },
         { type: 'range', path: 'board.width', label: 'Width', min: 20, max: 300, step: 0.5, unit: 'mm', hardMin: 10, hardMax: 400 },
         { type: 'toggle', path: 'board.heightMode', label: 'Height follows image proportions', show: (s) => s.board.shape !== 'circle', values: ['auto', 'manual'] },
         { type: 'range', path: 'board.height', label: 'Height', min: 20, max: 300, step: 0.5, unit: 'mm', hardMin: 10, hardMax: 400, show: (s) => s.board.shape !== 'circle' && s.board.heightMode !== 'auto' },
-        { type: 'range', path: 'board.cornerRadius', label: 'Corner radius', min: 0.5, max: 25, step: 0.1, unit: 'mm', show: (s) => s.board.shape === 'rounded' },
+        { type: 'range', path: 'board.cornerRadius', label: 'Corner radius', min: 0.5, max: 25, step: 0.1, unit: 'mm', show: (s) => ['rounded', 'polygon', 'star', 'heart', 'shield', 'tag'].includes(s.board.shape) },
         { type: 'select', path: 'board.silSource', label: 'Find the subject using', options: [['auto', 'Transparency if present, else tone'], ['alpha', 'Transparency'], ['tone', 'Tone']], show: (s) => s.board.shape === 'silhouette' },
         { type: 'range', path: 'board.silThreshold', label: 'Subject tone cut-off', min: 0.05, max: 0.95, step: 0.01, show: (s) => s.board.shape === 'silhouette' && s.board.silSource !== 'alpha' },
         { type: 'toggle', path: 'board.silInvert', label: 'Subject is lighter than background', show: (s) => s.board.shape === 'silhouette' && s.board.silSource !== 'alpha' },
@@ -362,6 +370,12 @@ export function makeSections(ctx) {
         { type: 'seg', path: 'board.holes', label: 'Mounting holes', options: [['none', 'None'], ['corners', 'Four']], show: (s) => s.board.shape !== 'silhouette' },
         { type: 'range', path: 'board.holeDiameter', label: 'Hole diameter', min: 1, max: 6.5, step: 0.1, unit: 'mm', show: (s) => s.board.holes === 'corners' && s.board.shape !== 'silhouette' },
         { type: 'range', path: 'board.holeInset', label: 'Hole distance from edge', min: 2, max: 20, step: 0.1, unit: 'mm', show: (s) => s.board.holes === 'corners' && s.board.shape !== 'silhouette' },
+        { type: 'select', path: 'board.keyring', label: 'Keyring hole', options: [['none', 'None'], ['top', 'Top'], ['top-left', 'Top left'], ['top-right', 'Top right'], ['left', 'Left'], ['right', 'Right'], ['bottom', 'Bottom']] },
+        { type: 'seg', path: 'board.keyringStyle', label: 'Keyring placement', options: [['tab', 'On a tab'], ['inside', 'Inside the board']], show: (s) => s.board.keyring !== 'none' },
+        { type: 'note', text: 'A tab adds a round lug outside the shape, so the hole does not cut into the art. Inside places the hole as close to that side as it fits.', show: (s) => s.board.keyring !== 'none' },
+        { type: 'range', path: 'board.keyringDiameter', label: 'Keyring hole diameter', min: 2, max: 8, step: 0.1, unit: 'mm', show: (s) => s.board.keyring !== 'none' },
+        { type: 'range', path: 'board.keyringWall', label: 'Board around the hole', min: 1, max: 6, step: 0.1, unit: 'mm', show: (s) => s.board.keyring !== 'none' },
+        { type: 'toggle', path: 'board.keyringPlated', label: 'Plated hole with a metal ring', show: (s) => s.board.keyring !== 'none' },
       ],
     },
     {
@@ -371,6 +385,12 @@ export function makeSections(ctx) {
         { type: 'swatches', path: 'finish.mask', label: 'Soldermask colour', options: Object.entries(MASKS).map(([k, m]) => ({ value: k, name: m.name, color: rgbCss(m.cu) })) },
         { type: 'seg', path: 'finish.sheen', label: 'Soldermask sheen', options: [['glossy', 'Glossy'], ['matte', 'Matte']] },
         { type: 'seg', path: 'finish.surface', label: 'Exposed metal', options: [['enig', 'ENIG gold'], ['hasl', 'HASL silver'], ['osp', 'Bare copper']] },
+        { type: 'toggle', path: 'overlay.outlines', label: 'Exposed metal outlines' },
+        { type: 'note', text: 'Thin lines of bare metal along the edges of the art, so they catch the light.', show: (s) => s.overlay.outlines },
+        { type: 'toggle', path: 'overlay.outlineBands', label: 'Between tone bands', show: (s) => s.overlay.outlines && (s.art.mode === 'tonal' || s.art.mode === 'circuit') },
+        { type: 'toggle', path: 'overlay.outlineEdge', label: 'Around the board edge', show: (s) => s.overlay.outlines },
+        { type: 'toggle', path: 'overlay.outlineHoles', label: 'Around holes', show: (s) => s.overlay.outlines },
+        { type: 'range', path: 'overlay.outlineWidth', label: 'Outline width', min: 0.15, max: 1.5, step: 0.01, unit: 'mm', show: (s) => s.overlay.outlines },
         { type: 'seg', path: 'finish.silk', label: 'Silkscreen', options: [['image', 'Image colours'], ['white', 'White'], ['black', 'Black']] },
         { type: 'note', text: 'Image colours needs a full-colour silkscreen order. JLCPCB prints it through EasyEDA on white soldermask with ENIG. The Gerber export includes the colour artwork for it; a standard order prints the same areas white.', show: (s) => s.finish.silk === 'image' },
         { type: 'seg', path: 'finish.copper', label: 'Copper weight', options: [[1, '1 oz'], [2, '2 oz']] },
@@ -380,6 +400,7 @@ export function makeSections(ctx) {
     },
     {
       title: 'Text and frame',
+      nav: 'text',
       open: false,
       hint: (s) => [s.overlay.text.trim() ? 'Text' : '', s.overlay.frame !== 'none' ? 'Frame' : ''].filter(Boolean).join(', ') || 'None',
       controls: [
@@ -395,6 +416,7 @@ export function makeSections(ctx) {
     },
     {
       title: 'Manufacturing',
+      nav: 'checks',
       hint: () => {
         const sc = ctx.scene;
         if (!sc) return '';

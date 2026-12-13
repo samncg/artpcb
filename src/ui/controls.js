@@ -188,9 +188,10 @@ export function buildControl(def, store, ctx) {
   return c;
 }
 
-export function buildPanel(root, sections, store, ctx) {
+export function buildPanel(root, sections, store, ctx, nav) {
   const controls = [];
   const hints = [];
+  const jumps = [];
   for (const sec of sections) {
     const body = el('div', { class: 'sec-body' });
     const hint = el('span', { class: 'sum-hint' });
@@ -198,6 +199,17 @@ export function buildPanel(root, sections, store, ctx) {
       el('summary', {}, el('h2', { text: sec.title }), hint),
       body,
     );
+    if (nav) {
+      const b = el('button', { type: 'button', text: sec.nav || sec.title.toLowerCase() });
+      b.addEventListener('click', () => {
+        det.open = true;
+        det.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+        det.querySelector('summary').focus({ preventScroll: true });
+        spy(det);
+      });
+      nav.append(b);
+      jumps.push({ det, b });
+    }
     for (const def of sec.controls) {
       const c = buildControl(def, store, ctx);
       controls.push(c);
@@ -205,6 +217,33 @@ export function buildPanel(root, sections, store, ctx) {
     }
     hints.push({ hint, fn: sec.hint });
     root.append(det);
+  }
+  // the index marks the section at the top of the panel
+  let pinned = null, pinTimer = 0, frame = 0;
+  function spy(force) {
+    if (!jumps.length) return;
+    if (force) { pinned = force; clearTimeout(pinTimer); pinTimer = setTimeout(() => { pinned = null; }, 900); }
+    let cur = pinned;
+    if (!cur) {
+      const edge = nav.getBoundingClientRect().bottom + 24;
+      cur = jumps[0].det;
+      for (const j of jumps) if (j.det.getBoundingClientRect().top <= edge) cur = j.det;
+    }
+    for (const j of jumps) {
+      const on = j.det === cur;
+      j.b.classList.toggle('on', on);
+      if (on) j.b.setAttribute('aria-current', 'true'); else j.b.removeAttribute('aria-current');
+    }
+  }
+  if (nav) {
+    const onScroll = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(() => spy()); };
+    root.addEventListener('scroll', onScroll, { passive: true });
+    addEventListener('scroll', onScroll, { passive: true });
+    addEventListener('resize', onScroll);
+    root.addEventListener('toggle', onScroll, true);
+    requestAnimationFrame(() => spy());
+    // sticky headings sit just under the index where the page itself scrolls
+    new ResizeObserver(() => document.documentElement.style.setProperty('--nav-h', `${nav.offsetHeight}px`)).observe(nav);
   }
   const update = () => {
     for (const c of controls) c.update();
