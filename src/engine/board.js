@@ -18,6 +18,10 @@ export function boardFrame(s, imgW, imgH) {
     if (key && key.tab && key.dir[0] === 0) H = W + key.off + key.R;
   }
   else if (b.heightMode === 'auto') H = Math.round(((W * ah) / aw) * 10) / 10;
+  else if (typeof b.heightMode === 'string' && b.heightMode.includes(':')) {
+    const [rw, rh] = b.heightMode.split(':').map(Number);
+    H = rw > 0 && rh > 0 ? Math.round(((W * rh) / rw) * 10) / 10 : W;
+  }
   else H = clamp(+b.height || 100, 10, 400);
   return { W, H: clamp(H, 10, 400) };
 }
@@ -435,3 +439,43 @@ export function boardFields(base, holes, gw, gh, res, edgeClear, holeClear) {
   }
   return { inside, insideDist, allowed };
 }
+
+// Areas the user marked to have no metal on either side, for an NFC tag or
+// a radio antenna. Each zone is { shape: 'rect' | 'ellipse', x, y, w, h } in
+// mm from the board's top left. Returns closed polygons.
+export function zonePolys(zones) {
+  const out = [];
+  for (const z of zones || []) {
+    const w = Math.max(0, +z.w || 0), h = Math.max(0, +z.h || 0);
+    if (w < 0.5 || h < 0.5) continue;
+    const x = +z.x || 0, y = +z.y || 0;
+    if (z.shape === 'ellipse') {
+      const n = 72, p = new Float32Array(n * 2);
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2;
+        p[i * 2] = x + w / 2 + (w / 2) * Math.cos(a);
+        p[i * 2 + 1] = y + h / 2 + (h / 2) * Math.sin(a);
+      }
+      out.push(p);
+    } else out.push(new Float32Array([x, y, x + w, y, x + w, y + h, x, y + h]));
+  }
+  return out;
+}
+
+export function zoneMask(zones, gw, gh, res) {
+  const m = new Uint8Array(gw * gh);
+  let any = false;
+  for (const z of zones || []) {
+    const w = +z.w || 0, h = +z.h || 0;
+    if (w < 0.5 || h < 0.5) continue;
+    const cx = (+z.x + w / 2) * res, cy = (+z.y + h / 2) * res, rx = (w / 2) * res, ry = (h / 2) * res;
+    const i0 = Math.max(0, Math.floor(cx - rx)), i1 = Math.min(gw - 1, Math.ceil(cx + rx));
+    const j0 = Math.max(0, Math.floor(cy - ry)), j1 = Math.min(gh - 1, Math.ceil(cy + ry));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const u = (i + 0.5 - cx) / rx, v = (j + 0.5 - cy) / ry;
+      if (z.shape === 'ellipse' ? u * u + v * v <= 1 : Math.abs(u) <= 1 && Math.abs(v) <= 1) { m[j * gw + i] = 1; any = true; }
+    }
+  }
+  return any ? m : null;
+}
+

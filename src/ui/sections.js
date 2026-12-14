@@ -21,8 +21,9 @@ function imageCard(store, ctx) {
   const name = el('div', { class: 'name' });
   const sub = el('div', { class: 'sub' });
   const btn = el('button', { class: 'btn btn-small', type: 'button', text: 'replace image', onclick: () => ctx.openFile() });
+  const crop = el('button', { class: 'btn btn-small', type: 'button', text: 'crop and position', onclick: () => ctx.editor?.open('crop') });
   const root = el('div', { class: 'ctl' },
-    el('div', { class: 'image-card' }, thumb, el('div', { class: 'image-meta' }, name, sub, btn)),
+    el('div', { class: 'image-card' }, thumb, el('div', { class: 'image-meta' }, name, sub, el('div', { class: 'image-btns' }, btn, crop))),
     el('p', { class: 'hint', text: 'You can also drop or paste an image anywhere.' }),
   );
   return {
@@ -213,6 +214,12 @@ function bandsWidget(store, ctx) {
 const SIZE_PRESETS = [
   ['keychain', 40], ['badge', 60], ['coaster', 95], ['card', 85.6, 54], ['art', 150], ['poster', 250],
 ];
+const ASPECTS = [
+  ['auto', 'Same as the image'], ['1:1', 'Square 1:1'],
+  ['4:3', 'Landscape 4:3'], ['3:2', 'Landscape 3:2'], ['16:9', 'Landscape 16:9'], ['2:1', 'Panorama 2:1'],
+  ['3:4', 'Portrait 3:4'], ['2:3', 'Portrait 2:3'], ['9:16', 'Portrait 9:16'],
+  ['manual', 'Free: set width and height'],
+];
 function sizeWidget(store, ctx) {
   const MIN = 10, MAX = 400;
   const b = () => store.settings.board;
@@ -221,24 +228,28 @@ function sizeWidget(store, ctx) {
   // width / height of the whole board
   const ratio = () => {
     const sc = ctx.scene;
-    if (b().heightMode !== 'auto') return b().width / b().height;
+    const hm = b().heightMode;
+    if (typeof hm === 'string' && hm.includes(':')) { const [a, c] = hm.split(':').map(Number); return a / c; }
+    if (hm !== 'auto') return b().width / b().height;
     return sc && b().shape !== 'circle' ? sc.W / sc.H : 1.5;
   };
-  const curH = () => (b().heightMode === 'auto' ? round(b().width / ratio()) : b().height);
+  const free = () => b().heightMode === 'manual';
+  const curH = () => (free() ? b().height : round(b().width / ratio()));
   const num = (label) => el('input', { class: 'val size-in', type: 'text', inputmode: 'decimal', 'aria-label': label });
   const wIn = num('Board width in mm'), hIn = num('Board height in mm');
   const wLbl = el('span', { class: 'size-k', text: 'w' });
   const hPart = el('span', { class: 'size-h' }, el('span', { class: 'size-x', text: '×' }), el('span', { class: 'size-k', text: 'h' }), hIn);
-  const lockId = `lock-${Math.random().toString(36).slice(2, 7)}`;
-  const lock = el('input', { type: 'checkbox', id: lockId, role: 'switch' });
-  const lockRow = el('label', { class: 'switch', for: lockId }, el('span', { class: 'lbl', text: 'Keep the image proportions' }), lock);
+  const aspId = `asp-${Math.random().toString(36).slice(2, 7)}`;
+  const lock = el('select', { id: aspId });
+  for (const [v, t] of ASPECTS) lock.append(el('option', { value: v, text: t }));
+  const lockRow = el('div', { class: 'ctl size-aspect' }, el('label', { class: 'lbl', for: aspId, text: 'Proportions' }), lock);
   const slider = el('input', { type: 'range', min: 15, max: 300, step: 0.5, 'aria-label': 'Board size' });
   const presets = el('div', { class: 'size-presets', role: 'group', 'aria-label': 'Size presets' });
   const pBtns = SIZE_PRESETS.map(([name, w, h]) => {
     const btn = el('button', { type: 'button', class: 'size-preset' }, el('span', { text: name }), el('small', { text: h ? `${w}×${h}` : `${w}` }));
     btn.addEventListener('click', () => {
       if (h && b().shape !== 'circle') { b().heightMode = 'manual'; b().height = h; }
-      else if (b().heightMode !== 'auto') b().height = round(w / ratio());
+      else if (free()) b().height = round(w / ratio());
       store.set('board.width', w);
     });
     presets.append(btn);
@@ -246,12 +257,12 @@ function sizeWidget(store, ctx) {
   });
   const setW = (w) => {
     w = round(clampMm(w));
-    if (b().heightMode !== 'auto') b().height = round(clampMm(w / ratio()));
+    if (free()) b().height = round(clampMm(w / ratio()));
     store.set('board.width', w);
   };
   const setH = (h) => {
     h = round(clampMm(h));
-    if (b().heightMode === 'auto') store.set('board.width', round(clampMm(h * ratio())));
+    if (!free()) store.set('board.width', round(clampMm(h * ratio())));
     else store.set('board.height', h);
   };
   const commit = (inp, fn) => {
@@ -276,8 +287,8 @@ function sizeWidget(store, ctx) {
     setW(w);
   });
   lock.addEventListener('change', () => {
-    if (lock.checked) store.set('board.heightMode', 'auto');
-    else { b().height = curH(); store.set('board.heightMode', 'manual'); }
+    if (lock.value === 'manual') b().height = curH();
+    store.set('board.heightMode', lock.value);
   });
   const head = el('div', { class: 'ctl-head' }, el('span', { class: 'lbl', text: 'Size' }),
     el('span', { class: 'size-fields' }, wLbl, wIn, hPart, el('span', { class: 'unit', text: 'mm' })));
@@ -290,16 +301,44 @@ function sizeWidget(store, ctx) {
     lockRow.hidden = round_;
     if (document.activeElement !== wIn) wIn.value = Number(w).toFixed(1);
     if (document.activeElement !== hIn) hIn.value = Number(h).toFixed(1);
-    lock.checked = b().heightMode === 'auto';
+    lock.value = ASPECTS.some(([v]) => v === b().heightMode) ? b().heightMode : 'manual';
     slider.value = w;
     slider.style.setProperty('--p', `${Math.max(0, Math.min(100, ((w - 15) / 285) * 100))}%`);
     for (const p of pBtns) {
-      const on = Math.abs(w - p.w) < 0.05 && (p.h ? b().heightMode !== 'auto' && Math.abs(b().height - p.h) < 0.05 : true);
+      const on = Math.abs(w - p.w) < 0.05 && (p.h ? free() && Math.abs(b().height - p.h) < 0.05 : true);
       p.btn.classList.toggle('on', on);
       p.btn.setAttribute('aria-pressed', on ? 'true' : 'false');
     }
   }
   return { root, update };
+}
+
+// Areas with no metal on either side, for an NFC tag or a radio antenna.
+function zonesWidget(store, ctx) {
+  const list = el('ul', { class: 'zone-list' });
+  const draw = el('button', { class: 'btn btn-small', type: 'button', text: 'draw an area', onclick: () => ctx.editor?.open('zones') });
+  const root = el('div', { class: 'ctl zones-ctl' },
+    el('div', { class: 'ctl-head' }, el('span', { class: 'lbl', text: 'Areas without metal' }), draw),
+    el('p', { class: 'hint', text: 'For an NFC tag or a radio antenna behind the board: copper blocks the signal. These areas have no copper on either side; the art stays in soldermask and silkscreen.' }),
+    list,
+  );
+  return {
+    root,
+    update() {
+      const zs = store.settings.board.zones || [];
+      list.innerHTML = '';
+      list.hidden = !zs.length;
+      draw.textContent = zs.length ? 'edit areas' : 'draw an area';
+      zs.forEach((z, i) => {
+        const rm = el('button', { class: 'btn btn-small', type: 'button', text: 'remove', 'aria-label': `Remove area ${i + 1}` });
+        rm.addEventListener('click', () => store.set('board.zones', zs.filter((_, j) => j !== i)));
+        list.append(el('li', {},
+          el('span', { text: `${z.shape === 'ellipse' ? 'circle' : 'rectangle'}` }),
+          el('span', { class: 'v', text: `${(+z.w).toFixed(1)} × ${(+z.h).toFixed(1)} mm` }),
+          rm));
+      });
+    },
+  };
 }
 
 function seedWidget(store) {
@@ -467,6 +506,7 @@ export function makeSections(ctx) {
         { type: 'range', path: 'board.keyringDiameter', label: 'Keyring hole diameter', min: 2, max: 8, step: 0.1, unit: 'mm', show: (s) => s.board.keyring !== 'none' },
         { type: 'range', path: 'board.keyringWall', label: 'Board around the hole', min: 1, max: 6, step: 0.1, unit: 'mm', show: (s) => s.board.keyring !== 'none' },
         { type: 'toggle', path: 'board.keyringPlated', label: 'Plated hole with a metal ring', show: (s) => s.board.keyring !== 'none' },
+        { type: 'custom', build: (st) => zonesWidget(st, ctx) },
       ],
     },
     {

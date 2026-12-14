@@ -3,7 +3,7 @@ import { grayFromRGBA, autoLevels, localContrast, adjustTone, gaussianBlur, shar
 import { close, open, dilate } from './morph.js';
 import { largestSolid, traceContours, contoursToOps, maskToOps } from './contour.js';
 import { bridgeContours } from './geom.js';
-import { buildOutline, boardInside, placeHoles, boardFields } from './board.js';
+import { buildOutline, boardInside, placeHoles, boardFields, zonePolys, zoneMask } from './board.js';
 import { dilate as dilateMask } from './morph.js';
 import { FINISHES } from './materials.js';
 import { genTonal, genHalftone, genLines, genCircuit } from './generators.js';
@@ -73,6 +73,11 @@ export function generate(input) {
     overlayMasks.push({ mask: m, finish: s.overlay.textFinish });
   }
 
+  // areas with no metal (NFC, antennas): traces and pads keep out of them,
+  // and every copper layer is cleared over them at the end
+  const zones = (s.board.zones || []).filter((z) => +z.w >= 0.5 && +z.h >= 0.5);
+  const zMask = zones.length ? zoneMask(zones, gw, gh, res) : null;
+
   // 4. generator context
   let pourCache = null, keepOut = null;
   const ctx = {
@@ -104,10 +109,11 @@ export function generate(input) {
     },
     // true near text or a frame, so traces and pads can stop before them
     keepOutAt(x, y) {
-      if (!overlayMasks.length) return false;
+      if (!overlayMasks.length && !zMask) return false;
       if (!keepOut) {
         let m = new Uint8Array(gw * gh);
         for (const ov of overlayMasks) for (let i = 0; i < m.length; i++) if (ov.mask[i]) m[i] = 1;
+        if (zMask) for (let i = 0; i < m.length; i++) if (zMask[i]) m[i] = 1;
         keepOut = dilate(m, gw, gh, (ctx.minGap + 0.35) * res);
       }
       const i = Math.floor(x * res), j = Math.floor(y * res);
@@ -159,6 +165,35 @@ export function generate(input) {
     if (bv.open) bottom.mask.push({ kind: 'flashes', pol: 'D', shape: 'circle', d: bv.open, rot: 0, pts: bv.pts });
   }
 
+  // no-metal zones: clear copper on both sides, last, so nothing paints over them
+  let zoneArea = 0, zoneHits = 0;
+  if (zones.length) {
+    // drop copper dots and pads that touch a zone rather than leave clipped slivers
+    const near = (x, y, m) => zones.some((z) => {
+      const u = (x - z.x - z.w / 2) / (z.w / 2 + m), v = (y - z.y - z.h / 2) / (z.h / 2 + m);
+      return z.shape === 'ellipse' ? u * u + v * v < 1 : Math.abs(u) < 1 && Math.abs(v) < 1;
+    });
+    for (const L of [top.copper, bottom.copper]) {
+      for (const op of L) {
+        if (op.kind !== 'flashes' || op.pol !== 'D') continue;
+        const m = op.d / 2, keep = [];
+        for (let i = 0; i < op.pts.length; i += 2) if (!near(op.pts[i], op.pts[i + 1], m)) keep.push(op.pts[i], op.pts[i + 1]);
+        if (keep.length !== op.pts.length) op.pts = new Float32Array(keep);
+      }
+    }
+    const loops = zonePolys(zones);
+    const clear = { kind: 'regions', pol: 'C', loops };
+    top.copper.push(clear);
+    bottom.copper.push({ ...clear });
+    for (const z of zones) zoneArea += z.shape === 'ellipse' ? (Math.PI * z.w * z.h) / 4 : z.w * z.h;
+    const inZone = (x, y) => zones.some((z) => {
+      const u = (x - z.x - z.w / 2) / (z.w / 2), v = (y - z.y - z.h / 2) / (z.h / 2);
+      return z.shape === 'ellipse' ? u * u + v * v <= 1.05 : Math.abs(u) <= 1.02 && Math.abs(v) <= 1.02;
+    });
+    for (const h of pth) if (inZone(h.x, h.y)) zoneHits++;
+    if (zoneHits) warnings.push(`${zoneHits === 1 ? 'A plated hole sits' : `${zoneHits} plated holes sit`} in an area without metal. Move the area or the hole.`);
+  }
+
   // 7. checks & stats
   for (const L of [top.copper, top.mask, top.silk]) {
     for (let i = L.length - 1; i >= 0; i--) {
@@ -168,6 +203,7 @@ export function generate(input) {
     }
   }
   const stats = { ...ctx.stats, ...countOps(top), drills: pth.length + holes.length };
+  if (zones.length) { stats.zones = zones.length; stats.zoneArea = zoneArea; }
   const checks = buildChecks(s, ctx.checks, res0, holes, W, H, top, keyring);
   stats.ms = Date.now() - t0;
 

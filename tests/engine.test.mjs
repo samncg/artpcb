@@ -255,3 +255,49 @@ for (const [name, mutate, opts] of shapeRuns) {
   if (name === 'circuit-outline') checkCircuit(name, sc, s0);
 }
 
+// areas without metal (NFC / antenna) and board aspect ratios
+const ZONES = [{ shape: 'rect', x: 50, y: 12, w: 22, h: 18 }, { shape: 'ellipse', x: 8, y: 30, w: 24, h: 20 }];
+function inZones(x, y, pad = 0) {
+  return ZONES.some((z) => {
+    const u = (x - z.x - z.w / 2) / (z.w / 2 + pad), v = (y - z.y - z.h / 2) / (z.h / 2 + pad);
+    return z.shape === 'ellipse' ? u * u + v * v < 1 : Math.abs(u) < 1 && Math.abs(v) < 1;
+  });
+}
+function checkZones(name, sc) {
+  for (const side of ['top', 'bottom']) {
+    const L = sc[side].copper;
+    const last = L[L.length - 1];
+    assert(last && last.pol === 'C' && last.kind === 'regions' && last.loops.length === ZONES.length, `${name}: ${side} copper is not cleared over the zones last`);
+  }
+  let terms = 0, verts = 0;
+  for (const op of sc.top.copper) {
+    if (op.pol !== 'D') continue;
+    if (op.kind === 'flashes') for (let i = 0; i < op.pts.length; i += 2) if (inZones(op.pts[i], op.pts[i + 1], -op.d / 2)) terms++;
+    if (op.kind === 'tracks') for (const p of op.paths) for (let i = 0; i < p.length; i += 2) if (inZones(p[i], p[i + 1], -0.05)) verts++;
+  }
+  for (const h of sc.pth) if (inZones(h.x, h.y, 0.2)) terms++;
+  assert(terms === 0, `${name}: ${terms} pads or vias inside an area without metal`);
+  assert(verts === 0, `${name}: ${verts} trace points inside an area without metal`);
+  console.log(`  ${name.padEnd(17)} zones ok: copper cleared on both sides, no pads, vias or traces inside`);
+}
+for (const [name, mutate] of [
+  ['zones-tonal', (s) => { s.board.zones = ZONES; s.finish.back = 'pour'; }],
+  ['zones-circuit', (s) => { s.art.mode = 'circuit'; s.board.zones = ZONES; s.finish.back = 'exposed'; }],
+  ['zones-halftone', (s) => { s.art.mode = 'halftone'; s.board.zones = ZONES; }],
+]) {
+  const s0 = clone(DEFAULTS); mutate(s0);
+  const sc = run(name, mutate);
+  checkZones(name, sc);
+  if (name === 'zones-circuit') checkCircuit(name, sc, s0);
+}
+{
+  const s0 = clone(DEFAULTS); s0.board.heightMode = '16:9'; s0.board.width = 80;
+  const { boardFrame } = await import('../src/engine/board.js');
+  const f = boardFrame(s0, 1500, 1000);
+  assert(Math.abs(f.H - 45) < 0.06, `16:9 board is ${f.W} × ${f.H}`);
+  s0.board.heightMode = '2:3';
+  const g = boardFrame(s0, 1500, 1000);
+  assert(Math.abs(g.H - 120) < 0.06, `2:3 board is ${g.W} × ${g.H}`);
+  console.log(`  aspect            ok: 16:9 → ${f.W} × ${f.H} mm, 2:3 → ${g.W} × ${g.H} mm`);
+}
+

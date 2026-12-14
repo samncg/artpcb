@@ -549,3 +549,40 @@ select:focus, input[type='text']:focus, textarea:focus { border-color: var(--fg)
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0.01ms !important; animation: none !important; }
 }
+
+/* ---------- edit modes over the stage: crop, areas without metal ---------- */
+
+.editor { position: absolute; inset: 0; z-index: 8; }
+.editor-canvas { position: absolute; inset: 0; display: block; touch-action: none; outline: none; }
+.stage.editing .stage-top, .stage.editing .stage-bottom, .stage.editing .stackup, .stage.editing .scene-pop { display: none !important; }
+.editor-bar {
+  position: absolute; top: 12px; left: 12px; right: 12px;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px;
+  padding: 10px 12px;
+  background: var(--veil);
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  border: 1px solid var(--line-2);
+}
+.editor-text { display: grid; gap: 2px; min-width: 0; flex: 1 1 260px; }
+.editor-title {
+  font-family: var(--display); font-weight: 600; font-variation-settings: "wdth" 87.5;
+  font-size: var(--step-0); letter-spacing: -0.01em;
+}
+.editor-hint { color: var(--fg-2); font-size: var(--step--1); line-height: 1.45; }
+.editor-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.editor-info { color: var(--fg-2); font-size: var(--step--1); white-space: nowrap; }
+.editor-actions .seg button { min-height: 32px; padding: 0 10px; }
+.editor-actions .seg button.on { background: var(--fg); color: var(--bg); }
+.editor-actions .btn { min-height: 32px; }
+
+.image-btns { display: flex; flex-wrap: wrap; gap: 6px; }
+.zones-ctl .ctl-head { align-items: center; }
+.zones-ctl .ctl-head > .lbl { color: var(--fg); }
+.zone-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+.zone-list li {
+  display: grid; grid-template-columns: 1fr auto auto; gap: 10px; align-items: center;
+  padding: 6px 0; border-bottom: 1px solid var(--line);
+  font-size: var(--step--1); color: var(--fg-2);
+}
+.zone-list .v { color: var(--fg); }
+.zone-list .btn { min-height: 26px; padding: 0 8px; }

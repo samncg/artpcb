@@ -37,7 +37,7 @@ export const DEFAULTS = {
     edgeClearance: 0.4, holes: 'corners', holeDiameter: 3.2, holeInset: 4,
     silSource: 'auto', silThreshold: 0.5, silInvert: false, silSmooth: 1.5, silPadding: 2,
     sides: 6, starPoints: 5, starInner: 0.5,
-    keyring: 'none', keyringStyle: 'tab', keyringDiameter: 4, keyringWall: 2, keyringPlated: true,
+    keyring: 'none', keyringStyle: 'tab', keyringDiameter: 4, keyringWall: 2, keyringPlated: true, zones: [],
   },
   finish: { mask: 'green', sheen: 'glossy', silk: 'image', surface: 'enig', copper: 1, back: 'mask', maskExpansion: 0.05 },
   overlay: { text: '', textSize: 3, textFont: 'sans', textPos: 'br', textFinish: 'silk', frame: 'none', frameWidth: 0.6, frameInset: 1.5,

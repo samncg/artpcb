@@ -130,7 +130,8 @@ export class Viewer2D {
     else this.draw();
   }
 
-  fit() {
+  // insets: optional { left, right, top, bottom } in px to keep clear
+  fit(insets) {
     if (!this.scene) return;
     const w = this.container.clientWidth, h = this.container.clientHeight;
     if (!w || !h) return;
@@ -142,7 +143,8 @@ export class Viewer2D {
     }
     const bw = x1 - x0, bh = y1 - y0;
     // keep clear of the stack legend (left) and the toolbars (top, bottom)
-    const L = this.insetLeft || 24, R = 24, T = 60, B = 76;
+    const ins = insets || this.fitInsets || {};
+    const L = ins.left ?? (this.insetLeft || 24), R = ins.right ?? 24, T = ins.top ?? 60, B = ins.bottom ?? 76;
     const aw = Math.max(80, w - L - R), ah = Math.max(80, h - T - B);
     this.zoom = Math.min(aw / bw, ah / bh);
     const sx = this.side === 'bottom' ? this.scene.W - x1 : x0;

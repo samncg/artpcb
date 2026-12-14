@@ -3,6 +3,7 @@ import { DEFAULTS, VIEW_DEFAULTS, clone, mergeDefaults, migrateSettings } from '
 import { buildPanel, buildControl, getPath, setPath } from './ui/controls.js';
 import { makeSections, finishHelpers } from './ui/sections.js';
 import { createStackup } from './ui/stackup.js';
+import { createEditor } from './ui/editor.js';
 import { Viewer3D } from './render/viewer3d.js';
 import { Viewer2D } from './render/viewer2d.js';
 import { makeSample, imageFromFile } from './sample.js';
@@ -97,6 +98,7 @@ worker.onmessage = (e) => {
     }
     v2.setScene(m.scene);
     v3.setBoard(m.scene);
+    ctx.editor?.refresh();
     panel.update();
     updateReadout();
     stack.update(settings.finish, settings.board.thickness);
@@ -120,7 +122,13 @@ worker.onerror = (e) => {
 };
 
 async function useImage(img, { balance = true } = {}) {
-  ctx.image = { name: img.name, w: img.w, h: img.h, thumb: img.thumb, hasAlpha: false };
+  // a screen-sized copy for the crop editor; the full image goes to the worker
+  const k = Math.min(1, 1600 / Math.max(img.w, img.h));
+  const preview = document.createElement('canvas');
+  preview.width = Math.max(1, Math.round(img.w * k)); preview.height = Math.max(1, Math.round(img.h * k));
+  preview.getContext('2d').drawImage(img.bitmap, 0, 0, preview.width, preview.height);
+  ctx.image = { name: img.name, w: img.w, h: img.h, thumb: img.thumb, hasAlpha: false, preview };
+  ctx.editor?.resetSource();
   if (balance) settings.art.tonal.autoBalance = true;
   setBusy('Loading image');
   worker.postMessage({ type: 'image', bitmap: img.bitmap }, [img.bitmap]);
@@ -298,6 +306,8 @@ function setMode(m) {
   $('sceneBtn').hidden = m !== '3d';
   if (m !== '3d') togglePop($('sceneBtn'), scenePop, false);
   if (m === '2d') v2.resize();
+  const radio = document.querySelector(`input[name="viewmode"][value="${m}"]`);
+  if (radio) radio.checked = true;
 }
 document.querySelectorAll('input[name="viewmode"]').forEach((r) => r.addEventListener('change', () => r.checked && setMode(r.value)));
 document.querySelectorAll('[data-cam]').forEach((b) => b.addEventListener('click', () => v3.preset(b.dataset.cam)));
@@ -359,6 +369,7 @@ function updateReadout() {
   else if (m === 'lines') meta = `${nf.format(st.lines || 0)} line segments`;
   else meta = `${nf.format(st.traces || 0)} traces, ${nf.format(st.vias || 0)} vias, ${nf.format(st.pads || 0)} pads`;
   if (sc.npth.length) meta += `, ${sc.npth.length} mounting holes`;
+  if (st.zones) meta += `, ${st.zones} ${st.zones === 1 ? 'area' : 'areas'} without metal`;
   const r = $('readout');
   r.innerHTML = '';
   const dim = document.createElement('div');
@@ -426,6 +437,11 @@ window.addEventListener('paste', (e) => {
 
 /* ---------------------------------------------------------------- start */
 
+ctx.editor = createEditor({
+  stage: $('stage'), v2, store, ctx,
+  setMode, getMode: () => mode,
+  onClose: () => panel.update(),
+});
 setMode('3d');
 makeSample().then(useImage);
 
